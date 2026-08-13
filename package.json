@@ -1,0 +1,22 @@
+{
+  "name": "trust-tagged-prompt",
+  "version": "0.1.0",
+  "description": "Build context from typed provenance-labeled segments and map any rendered offset back to the source it came from, with the token budget enforced before the string is ever built.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist", "README.md", "LICENSE"],
+  "scripts": { "build": "tsc", "prepack": "npm run build", "test": "vitest run" },
+  "keywords": ["llm", "prompt", "provenance", "context", "tokens", "prompt-injection"],
+  "author": "Nick Raddon",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/nradawg/trust-tagged-prompt.git" },
+  "engines": { "node": ">=18" },
+  "devDependencies": { "@types/node": "^26.1.2", "typescript": "^5.5.0", "vitest": "^2.0.0" }
+}
