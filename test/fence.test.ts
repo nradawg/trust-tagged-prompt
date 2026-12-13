@@ -129,6 +129,10 @@ describe('fence: the data cannot write a marker', () => {
     expect(() => buildPrompt([seg('page', 'untrusted', `x ${NONCE}`)], options)).toThrow(
       /Segment "page" \(untrusted, from test:\/\/page\)/,
     );
+    // U+0130 lowercases to two code units, so an offset taken from lowercased text would be 5.
+    expect(() => buildPrompt([seg('page', 'untrusted', `\u0130\u0130 ${NONCE}`)], options)).toThrow(
+      /fence nonce at code unit 3\./,
+    );
   });
 
   it('lets a marker with the wrong nonce through, still inside the real fence', () => {

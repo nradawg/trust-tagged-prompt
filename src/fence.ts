@@ -65,7 +65,10 @@ export function isFenced(fence: FenceOptions, trust: TrustLevel): boolean {
  */
 export function fenceFor(fence: FenceOptions | undefined, segment: Segment): { open: string; close: string } {
   if (fence === undefined || !isFenced(fence, segment.trust)) return { open: '', close: '' };
-  const at = segment.text.toLowerCase().indexOf(fence.nonce.toLowerCase());
+  // The nonce has passed NONCE_SHAPE by this point, so it holds no pattern syntax. A pattern is
+  // used instead of lowercasing both sides because lowercasing can change the length of the
+  // text, and the offset reported below has to index the text the caller passed in.
+  const at = segment.text.search(new RegExp(fence.nonce, 'i'));
   if (at !== -1) {
     fail('badSegment', `Segment "${segment.id}" (${segment.trust}, from ${segment.origin}) contains the fence nonce at code unit ${at}. The nonce is what makes a marker impossible to write from inside the data, so text that already carries it can close its own fence and have whatever follows read as instructions from outside. Either the nonce was reused from an earlier conversation whose prompt this source has seen, or something is echoing this conversation back into its own tool output. Generate a new one with newNonce() for every conversation, and treat this source as hostile until you know which.`);
   }
