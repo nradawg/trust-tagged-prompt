@@ -96,6 +96,17 @@ export interface DroppedSegment {
 /** Counts tokens for a complete string. Injected, so the number is the provider's number. */
 export type TokenCounter = (text: string) => number;
 
+/** How low-trust segments are marked off in the render. See `fenceInstruction`. */
+export interface FenceOptions {
+  /**
+   * 8 to 64 characters of letters, digits, underscore, and hyphen, new for every conversation.
+   * A fenced segment whose text contains it is refused. Use `newNonce()`.
+   */
+  nonce: string;
+  /** The most trusted level that is still fenced. Defaults to `tool`. */
+  atOrBelow?: TrustLevel;
+}
+
 export interface BuildOptions {
   /** Total tokens the request may occupy, including `reserveForOutput`. */
   budget: number;
@@ -105,6 +116,12 @@ export interface BuildOptions {
   separator?: string;
   /** Tokens held back from `budget` for the reply. Defaults to 0. */
   reserveForOutput?: number;
+  /**
+   * Render low-trust segments between nonce-carrying markers. The markers are counted against
+   * the budget, dropped with their segment, kept when it is truncated, and belong to no
+   * placement. Leave it out and the render is exactly what it was without this option.
+   */
+  fence?: FenceOptions;
 }
 
 export interface BuiltPrompt {
@@ -115,7 +132,7 @@ export interface BuiltPrompt {
   /** Sorted by `start`, non-overlapping, all of them non-empty. */
   readonly placements: readonly Placement[];
   readonly dropped: readonly DroppedSegment[];
-  /** Attribution for one UTF-16 offset. Returns null for separator text. */
+  /** Attribution for one UTF-16 offset. Returns null for separator and fence marker text. */
   locate(offset: number): Location | null;
   /** Attribution for a half-open UTF-16 range. */
   locateRange(start: number, end: number): RangeAttribution;

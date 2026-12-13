@@ -14,6 +14,7 @@
  * tokenizer call per decision and is exact whichever way the boundary goes.
  */
 
+import { fenceFor } from './fence.js';
 import { findLoneSurrogate, safeCut } from './offsets.js';
 import { fail, TRUST_LEVELS, TRUST_RANK, type BuildOptions, type Segment, type TokenCounter } from './types.js';
 
@@ -22,6 +23,13 @@ export interface Piece {
   segment: Segment;
   /** Always at least 1. A zero length piece would occupy no offsets. */
   keep: number;
+  /**
+   * Fence markers rendered immediately around the kept head, or empty strings. They live on the
+   * piece so the planner counts them, eviction removes them, and truncation cuts in front of the
+   * closing one.
+   */
+  open: string;
+  close: string;
 }
 
 export interface Plan {
@@ -39,7 +47,7 @@ export function renderPieces(pieces: readonly Piece[], separator: string): strin
     const piece = pieces[i];
     if (piece === undefined) continue;
     if (i > 0) out += separator;
-    out += piece.segment.text.slice(0, piece.keep);
+    out += piece.open + piece.segment.text.slice(0, piece.keep) + piece.close;
   }
   return out;
 }
@@ -231,7 +239,11 @@ export function planPrompt(segments: readonly Segment[], options: BuildOptions):
   validateSegments(segments);
   const counter = options.counter;
 
-  const pieces: Piece[] = segments.map((segment) => ({ segment, keep: segment.text.length }));
+  const pieces: Piece[] = segments.map((segment) => ({
+    segment,
+    keep: segment.text.length,
+    ...fenceFor(options.fence, segment),
+  }));
   const dropped: Segment[] = [];
   let tokens = countTokens(counter, renderPieces(pieces, separator));
 
