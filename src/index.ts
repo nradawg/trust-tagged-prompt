@@ -30,10 +30,11 @@ import type {
   BuildOptions, BuiltPrompt, DroppedSegment, Location, Placement, RangeAttribution, Segment, TrustLevel,
 } from './types.js';
 
+export { fenceInstruction, fenceMarkers, isFenced, newNonce } from './fence.js';
 export { PromptError, TRUST_LEVELS, TRUST_RANK } from './types.js';
 export type {
-  BuildOptions, BuiltPrompt, DroppedSegment, ErrorCode, Location, Placement, RangeAttribution,
-  Segment, TokenCounter, TrustLevel,
+  BuildOptions, BuiltPrompt, DroppedSegment, ErrorCode, FenceOptions, Location, Placement,
+  RangeAttribution, Segment, TokenCounter, TrustLevel,
 } from './types.js';
 
 function failInternal(detail: string): never {
@@ -147,6 +148,9 @@ export function buildPrompt(segments: readonly Segment[], options: BuildOptions)
     const piece = plan.pieces[i];
     if (piece === undefined) continue;
     if (i > 0) text += plan.separator;
+    // Marker text goes in before the placement starts and after it ends, so a fence is counted
+    // and rendered but never attributed to the segment it surrounds.
+    text += piece.open;
     const body = piece.segment.text.slice(0, piece.keep);
     placements.push({
       id: piece.segment.id,
@@ -158,7 +162,7 @@ export function buildPrompt(segments: readonly Segment[], options: BuildOptions)
       sourceEnd: piece.keep,
       truncated: piece.keep < piece.segment.text.length,
     });
-    text += body;
+    text += body + piece.close;
   }
 
   // The planner counted a string built by its own renderer. If the string being indexed here is

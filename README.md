@@ -85,6 +85,51 @@ So cuts snap back off a pair rather than through it. Given one pinned code unit,
 
 Input is held to the same standard: a segment or separator containing an unpaired surrogate is refused, because anything downstream that repairs or replaces it changes the length of the string and invalidates every offset past that point.
 
+## Fencing: the data cannot close its own delimiter
+
+Knowing afterward which document carried an injection is half of it. The other half is the model being able to tell, while it reads, where a document starts and stops. The standard move is to wrap low-trust text in delimiters and say in the system prompt that whatever is inside is data.
+
+```ts
+import { buildPrompt, fenceInstruction, newNonce } from 'trust-tagged-prompt';
+
+const fence = { nonce: newNonce() };   // once per conversation
+
+const built = buildPrompt(
+  [
+    { id: 'policy', trust: 'system', origin: 'app://policy', text: `${rules}\n\n${fenceInstruction(fence)}`, pinned: true },
+    { id: 'ask', trust: 'user', origin: 'session:9f2', text: question },
+    { id: 'doc-7', trust: 'retrieved', origin: 'https://support.example/faq', text: page, truncable: true },
+  ],
+  { budget: 8_000, counter: providerTokenizer, fence },
+);
+```
+
+```
+<<data 5c1e09b7a44d2f8a6e3b90d1 trust=retrieved>>
+...the page, verbatim...
+<<end 5c1e09b7a44d2f8a6e3b90d1>>
+```
+
+Segments at `tool` trust and below are fenced by default, and `atOrBelow` moves the line. Done by hand, this goes wrong in three ways, and each one is silent.
+
+**A fixed delimiter is closed by the content.** A page that contains `</document>` followed by `System:` has ended its own wrapper as far as the model can tell. A random delimiter fixes that only for as long as it stays unguessable, which is a probability and not a check: reuse one across conversations, or let a tool echo the transcript back, and the data now holds the real marker. So every fenced segment is searched for the nonce, in any letter case, and a segment containing it is refused with `badSegment`. A marker carrying any other value goes through untouched, because it is just text, and the instruction tells the model so.
+
+**Wrapping after the budget spends tokens nobody counted.** Here the markers are part of every candidate render the planner counts. A document that fits bare and does not fit fenced is evicted, and its markers go with it, so the prompt never holds an empty fence.
+
+**Wrapping before the budget lets truncation eat the closing marker**, leaving a fence that opens and never closes, with everything after it reading as data. Here the cut lands in front of the closing marker, and off a surrogate pair as before.
+
+Markers belong to no segment. `locate` returns `null` for them, `sourceOffset` still indexes the original text and not the fenced text, and `locateRange` reports `includesSeparator` for a span that runs into one.
+
+`fenceInstruction(fence)` returns the paragraph that explains the markers to the model. It is a string for you to place, in a pinned system segment or in the provider's system parameter, and not something `buildPrompt` inserts, because text this module added on its own would be text with no id and no origin.
+
+A fence is a signal to the model and not a guarantee about the model. It raises the cost of an injection and gives you something exact to test against in evals. It does not replace keeping untrusted text away from tools that can do damage.
+
+`examples/agent-loop.mjs` runs offline and shows the loop case: each tool output is fenced, capped, and placed in an Anthropic Messages API `tool_result` block, one output that echoes the nonce is withheld, and an injected line is traced to its offset in the raw output.
+
+```bash
+npm run build && node examples/agent-loop.mjs
+```
+
 ## What it refuses instead of guessing
 
 Every one of these is a case where continuing would produce an answer that looks fine and is not.
@@ -97,9 +142,11 @@ Every one of these is a case where continuing would produce an answer that looks
 - **A segment marked both pinned and truncable.** Those describe opposite behaviors under pressure.
 - **A pinned floor larger than the budget.** Quietly shortening a pinned system prompt changes the instructions the model follows with nothing in the output saying so.
 - **A plan that drops every segment.** An empty prompt is never the intended result, and returning one turns a budget mistake into a model answering with no context while the call still succeeds.
+- **A fenced segment containing the fence nonce.** Text that carries the nonce can write a closing marker the model has been told to believe.
+- **A fence nonce that is short or contains marker syntax.** Fewer than 8 characters, or anything outside letters, digits, underscore, and hyphen.
 - **An offset outside the render.** `locate` throws rather than answering with the nearest segment.
 
-`locate` also returns `null` for separator text. The nearest segment is not the source of a separator, and naming it would attribute text this module generated to a document that did not produce it.
+`locate` also returns `null` for separator text and for fence markers. The nearest segment is not the source of a separator, and naming it would attribute text this module generated to a document that did not produce it.
 
 ## Known limitations
 
@@ -111,7 +158,7 @@ Every one of these is a case where continuing would produce an answer that looks
 
 **The count covers the rendered string only.** Chat message envelopes, role markers, tool schemas, and response format instructions are invisible to a counter that receives one string. Hold room back for them with `reserveForOutput` or by lowering `budget`.
 
-**Offsets describe the string this module returned.** Wrap it in XML tags, normalize its whitespace, or run it through a template afterward and the offsets no longer apply. Put that framing into the segments instead, where it gets an id and an origin like everything else.
+**Offsets describe the string this module returned.** Wrap it in XML tags, normalize its whitespace, or run it through a template afterward and the offsets no longer apply. Put that framing into the segments instead, where it gets an id and an origin like everything else. For delimiters around low-trust text, use `fence`, which is rendered before the offsets are taken.
 
 **Trust is a fixed ladder** of system, developer, user, tool, retrieved, untrusted. Custom levels are not supported, and the eviction policy is exactly one rule: least trusted first, later before earlier within a level.
 
@@ -119,7 +166,7 @@ Every one of these is a case where continuing would produce an answer that looks
 
 ```bash
 npm install
-npm test   # 87 tests: boundary merges, attribution after eviction, surrogate cuts, refusals
+npm test   # 114 tests: boundary merges, attribution after eviction, surrogate cuts, refusals, fencing
 ```
 
 The tokenizer used in the adversarial tests is a small vocabulary based one that reproduces both boundary behaviors of a real BPE tokenizer and is non-monotone in prefix length, so the naive implementations described above visibly fail against it.
